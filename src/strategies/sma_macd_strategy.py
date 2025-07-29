@@ -2,9 +2,13 @@ from backtesting import Backtest, Strategy
 from backtesting.lib import crossover
 import pandas as pd
 import talib
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_loader import load_yahoo_finance_data
 
 class SmaMacdStrategy(Strategy):
+    """SMA and MACD Combined Trading Strategy"""
     # Define parameters
     sma_period = 10  # 10-period SMA (for 5-minute chart)
     macd_fast = 12   # MACD default parameters
@@ -46,6 +50,17 @@ class SmaMacdStrategy(Strategy):
         elif smaBearish and macd_bearish:
             # enter position
             self.sell(size=0.3)
+    
+    @classmethod
+    def get_optimization_params(cls):
+        """Return optimization parameters for this strategy."""
+        return {
+            'sma_period': range(5, 25, 5),
+            'macd_fast': range(8, 16, 2),
+            'macd_slow': range(20, 35, 3),
+            'macd_signal': range(7, 12, 1),
+            'maximize': 'Equity Final [$]'
+        }
 
 # Define SMA function since we're no longer importing from backtesting.test
 def SMA(array, n):
@@ -73,4 +88,4 @@ if __name__ == "__main__":
         plot_drawdown=False,
         plot_equity=True,
         plot_return=False,
-    )
+    ) 

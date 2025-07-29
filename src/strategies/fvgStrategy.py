@@ -1,4 +1,7 @@
 from backtesting import Backtest, Strategy
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_loader import load_yahoo_finance_data
 
 class FvgStrategy(Strategy):
@@ -42,6 +45,14 @@ class FvgStrategy(Strategy):
         # For short positions, exit if price closes above the previous candle
         elif self.position.is_short and self.data.Close[-1] > self.data.Close[-2]:
             self.position.close()
+    
+    @classmethod
+    def get_optimization_params(cls):
+        """Return optimization parameters for this strategy."""
+        return {
+            'gap_threshold': [0.001, 0.002, 0.003, 0.005, 0.008, 0.01],
+            'maximize': 'Equity Final [$]'
+        }
 
 if __name__ == "__main__":
     # Load data using the data_loader module

@@ -3,6 +3,8 @@ from openai import OpenAI
 import json
 import os
 import time
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_loader import load_yahoo_finance_data
 
 class ChatGPTStrategy(Strategy):
@@ -416,6 +418,13 @@ class ChatGPTStrategy(Strategy):
                 elif self.confidence < confidence_threshold:
                     print(f"No trade executed - Low confidence ({self.confidence:.1f}/10, need {confidence_threshold})")
                 self.signal_executed = True
+    
+    @classmethod
+    def get_optimization_params(cls):
+        """Return optimization parameters for this strategy."""
+        # ChatGPT strategy optimization would be expensive due to API costs
+        # Return None to indicate optimization is not recommended
+        return None
 
 if __name__ == "__main__":
     # Check if OpenAI API key is available

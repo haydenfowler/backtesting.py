@@ -1,9 +1,13 @@
 from backtesting import Backtest, Strategy
 import pandas as pd
 import numpy as np
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_loader import load_yahoo_finance_data
 
 class RSIStrategy(Strategy):
+    """Relative Strength Index (RSI) Trading Strategy"""
     rsi_period = 14
     rsi_overbought = 70
     rsi_oversold = 30
@@ -21,6 +25,16 @@ class RSIStrategy(Strategy):
         # Sell when RSI crosses above overbought threshold
         elif self.rsi[-2] < self.rsi_overbought and self.rsi[-1] >= self.rsi_overbought:
             self.sell()
+    
+    @classmethod
+    def get_optimization_params(cls):
+        """Return optimization parameters for this strategy."""
+        return {
+            'rsi_period': range(10, 30, 2),
+            'rsi_overbought': [65, 70, 75, 80],
+            'rsi_oversold': [20, 25, 30, 35],
+            'maximize': 'Equity Final [$]'
+        }
 
 # Define RSI calculation
 def RSI(array, n):
