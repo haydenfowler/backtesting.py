@@ -90,3 +90,14 @@ class TrendFollowingStrategy(Strategy):
                 if self.data.High[-1] >= self._stop_price:
                     self.position.close()
                     self._stop_price = None
+
+    @classmethod
+    def get_optimization_params(cls):
+        """Return optimization parameters for this strategy."""
+        return {
+            'trend_level': range(1, 4),
+            'entry_level': range(0, 3),
+            'atr_lookback': range(10, 51, 10),
+            'maximize': 'Return [%]',
+            'constraint': lambda param: param.entry_level < param.trend_level
+        }
