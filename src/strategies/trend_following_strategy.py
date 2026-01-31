@@ -55,3 +55,10 @@ class TrendFollowingStrategy(Strategy):
         else:
             # Mixed pattern = neutral
             self._trend = 0
+
+        # Long entry logic: enter when price pulls back to swing low during uptrend
+        entry_low = self._he.get_level_low_price(self.entry_level)
+        if (self._trend == 1 and not self.position and
+                not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
+            self.buy()
+            self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
