@@ -24,7 +24,13 @@ class TrendFollowingStrategy(Strategy):
     levels = 4
 
     def init(self):
-        pass
+        self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
+        self._high = self.data.High.s.to_numpy()
+        self._low = self.data.Low.s.to_numpy()
+        self._close = self.data.Close.s.to_numpy()
+        self._bar_index = 0
+        self._trend = 0  # 0=neutral, 1=uptrend, -1=downtrend
+        self._stop_price = None
 
     def next(self):
         pass
