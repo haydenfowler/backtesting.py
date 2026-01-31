@@ -62,3 +62,10 @@ class TrendFollowingStrategy(Strategy):
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
             self.buy()
             self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+
+        # Short entry logic: enter when price pulls back to swing high during downtrend
+        entry_high = self._he.get_level_high_price(self.entry_level)
+        if (self._trend == -1 and not self.position and
+                not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
+            self.sell()
+            self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
