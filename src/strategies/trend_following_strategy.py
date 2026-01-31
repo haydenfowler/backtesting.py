@@ -69,3 +69,24 @@ class TrendFollowingStrategy(Strategy):
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
             self.sell()
             self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+
+        # Trailing stop logic for position management
+        if self.position and self._stop_price is not None:
+            if self.position.is_long:
+                # Update trailing stop to max of current stop and new swing low
+                new_stop = self._he.get_level_low_price(self.entry_level, lag=1)
+                if not math.isnan(new_stop):
+                    self._stop_price = max(self._stop_price, new_stop)
+                # Exit long when price hits stop
+                if self.data.Low[-1] <= self._stop_price:
+                    self.position.close()
+                    self._stop_price = None
+            else:
+                # Short position: update trailing stop to min of current stop and new swing high
+                new_stop = self._he.get_level_high_price(self.entry_level, lag=1)
+                if not math.isnan(new_stop):
+                    self._stop_price = min(self._stop_price, new_stop)
+                # Exit short when price hits stop
+                if self.data.High[-1] >= self._stop_price:
+                    self.position.close()
+                    self._stop_price = None
