@@ -1,6 +1,7 @@
 """Trend following strategy using hierarchical market structure."""
 
 import importlib.util
+import math
 from pathlib import Path
 
 from backtesting import Strategy
@@ -35,3 +36,22 @@ class TrendFollowingStrategy(Strategy):
     def next(self):
         self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)
         self._bar_index += 1
+
+        # Trend detection using higher highs/higher lows and lower highs/lower lows
+        curr_high = self._he.get_level_high_price(self.trend_level, lag=0)
+        prior_high = self._he.get_level_high_price(self.trend_level, lag=1)
+        curr_low = self._he.get_level_low_price(self.trend_level, lag=0)
+        prior_low = self._he.get_level_low_price(self.trend_level, lag=1)
+
+        # Check for NaN values - if any are NaN, set neutral trend
+        if math.isnan(curr_high) or math.isnan(prior_high) or math.isnan(curr_low) or math.isnan(prior_low):
+            self._trend = 0
+        elif curr_high > prior_high and curr_low > prior_low:
+            # Higher high AND higher low = uptrend
+            self._trend = 1
+        elif curr_high < prior_high and curr_low < prior_low:
+            # Lower high AND lower low = downtrend
+            self._trend = -1
+        else:
+            # Mixed pattern = neutral
+            self._trend = 0
