@@ -33,4 +33,5 @@ class TrendFollowingStrategy(Strategy):
         self._stop_price = None
 
     def next(self):
-        pass
+        self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)
+        self._bar_index += 1
