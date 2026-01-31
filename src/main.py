@@ -181,7 +181,26 @@ Examples:
         type=int,
         help='MACD signal period (default: 9)'
     )
-    
+
+    # Trend Following strategy parameters
+    parser.add_argument(
+        '--trend-level',
+        type=int,
+        help='Trend level for trend following strategy (default: 2)'
+    )
+
+    parser.add_argument(
+        '--entry-level',
+        type=int,
+        help='Entry level for trend following strategy (default: 1)'
+    )
+
+    parser.add_argument(
+        '--tf-atr-lookback',
+        type=int,
+        help='ATR lookback period for trend following strategy (default: 14)'
+    )
+
     return parser.parse_args()
 
 def load_data(args):
@@ -262,13 +281,27 @@ def create_strategy_instance(args):
             CustomStrategy.macd_slow = args.macd_slow
         if args.macd_signal:
             CustomStrategy.macd_signal = args.macd_signal
-        
+
         if any([args.sma_period, args.macd_fast, args.macd_slow, args.macd_signal]):
             print(f"Using SMA MACD parameters: sma_period={getattr(CustomStrategy, 'sma_period', 10)}, "
                   f"macd_fast={getattr(CustomStrategy, 'macd_fast', 12)}, "
                   f"macd_slow={getattr(CustomStrategy, 'macd_slow', 26)}, "
                   f"macd_signal={getattr(CustomStrategy, 'macd_signal', 9)}")
-    
+
+    # Set custom parameters for Trend Following strategy
+    elif args.strategy.lower() in ['trendfollowing', 'trend_following', 'tf']:
+        if args.trend_level:
+            CustomStrategy.trend_level = args.trend_level
+        if args.entry_level:
+            CustomStrategy.entry_level = args.entry_level
+        if args.tf_atr_lookback:
+            CustomStrategy.atr_lookback = args.tf_atr_lookback
+
+        if any([args.trend_level, args.entry_level, args.tf_atr_lookback]):
+            print(f"Using Trend Following parameters: trend_level={getattr(CustomStrategy, 'trend_level', 2)}, "
+                  f"entry_level={getattr(CustomStrategy, 'entry_level', 1)}, "
+                  f"atr_lookback={getattr(CustomStrategy, 'atr_lookback', 14)}")
+
     return CustomStrategy
 
 def run_backtest(data, strategy_class, args):
