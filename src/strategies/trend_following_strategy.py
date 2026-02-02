@@ -87,6 +87,20 @@ class TrendFollowingStrategy(Strategy):
                     else:
                         # Confirmation failed, clear pending
                         self._pending_entry = None
+            elif self.entry_mode == 'breakout':
+                # Breakout confirmation: price must break prior bar high (long) or low (short)
+                if pending['direction'] == 1:  # Long
+                    if self.data.High[-1] > pending['prior_bar_high']:
+                        self.buy()
+                        self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+                        self._pending_entry = None
+                    # Don't clear pending on failure - allow breakout to happen on later bars
+                else:  # Short
+                    if self.data.Low[-1] < pending['prior_bar_low']:
+                        self.sell()
+                        self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+                        self._pending_entry = None
+                    # Don't clear pending on failure - allow breakout to happen on later bars
 
         # Entry logic based on mode
         entry_low = self._he.get_level_low_price(self.entry_level)
@@ -99,7 +113,7 @@ class TrendFollowingStrategy(Strategy):
             if self.entry_mode == 'touch':
                 self.buy()
                 self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
-            elif self.entry_mode == 'bounce':
+            elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
                     'direction': 1,
@@ -115,7 +129,7 @@ class TrendFollowingStrategy(Strategy):
             if self.entry_mode == 'touch':
                 self.sell()
                 self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
-            elif self.entry_mode == 'bounce':
+            elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
                     'direction': -1,
