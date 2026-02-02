@@ -16,6 +16,8 @@ class TrendFollowingStrategy(Strategy):
     levels = 4
     min_trend_bars = 0  # Minimum bars to wait after trend is established before entry
     entry_mode = 'touch'  # Entry mode: 'touch', 'bounce', 'breakout'
+    stop_mode = 'swing'  # Stop mode: 'swing', 'atr', 'swing_atr'
+    atr_stop_mult = 1.0  # ATR multiplier for stop calculation
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -26,8 +28,45 @@ class TrendFollowingStrategy(Strategy):
         self._trend = 0  # 0=neutral, 1=uptrend, -1=downtrend
         self._trend_start_bar = 0  # Bar when current trend was established
         self._stop_price = None
+        self._entry_atr = None  # ATR value at entry for consistent stop calculation
         # Pending entry state for bounce/breakout modes
         self._pending_entry = None  # {'direction': 1/-1, 'swing_level': price, 'prior_bar_high': price, 'prior_bar_low': price}
+
+    def _get_current_atr(self) -> float:
+        """Get the current ATR value from the base directional change detector."""
+        return self._he._base_dc._curr_atr
+
+    def _calculate_stop(self, direction: int, entry_price: float, swing_stop: float) -> float:
+        """Calculate stop price based on stop_mode.
+
+        Args:
+            direction: 1 for long, -1 for short
+            entry_price: The entry price of the trade
+            swing_stop: The swing-based stop price (prior swing low for long, prior swing high for short)
+
+        Returns:
+            The calculated stop price
+        """
+        atr = self._get_current_atr()
+        self._entry_atr = atr  # Store ATR at entry for consistent calculation
+
+        if self.stop_mode == 'swing':
+            return swing_stop
+        elif self.stop_mode == 'atr':
+            # Stop at entry price minus/plus atr_stop_mult * ATR
+            if direction == 1:  # Long
+                return entry_price - self.atr_stop_mult * atr
+            else:  # Short
+                return entry_price + self.atr_stop_mult * atr
+        elif self.stop_mode == 'swing_atr':
+            # Stop at swing level minus/plus atr_stop_mult * ATR
+            if direction == 1:  # Long
+                return swing_stop - self.atr_stop_mult * atr
+            else:  # Short
+                return swing_stop + self.atr_stop_mult * atr
+        else:
+            # Default to swing mode
+            return swing_stop
 
     def next(self):
         self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)
@@ -74,7 +113,8 @@ class TrendFollowingStrategy(Strategy):
                 if pending['direction'] == 1:  # Long
                     if self.data.Close[-1] > pending['swing_level']:
                         self.buy()
-                        self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+                        swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
+                        self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
@@ -82,7 +122,8 @@ class TrendFollowingStrategy(Strategy):
                 else:  # Short
                     if self.data.Close[-1] < pending['swing_level']:
                         self.sell()
-                        self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+                        swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
+                        self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
@@ -92,13 +133,15 @@ class TrendFollowingStrategy(Strategy):
                 if pending['direction'] == 1:  # Long
                     if self.data.High[-1] > pending['prior_bar_high']:
                         self.buy()
-                        self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+                        swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
+                        self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
                 else:  # Short
                     if self.data.Low[-1] < pending['prior_bar_low']:
                         self.sell()
-                        self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+                        swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
+                        self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
 
@@ -112,7 +155,8 @@ class TrendFollowingStrategy(Strategy):
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
             if self.entry_mode == 'touch':
                 self.buy()
-                self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+                swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
+                self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
@@ -128,7 +172,8 @@ class TrendFollowingStrategy(Strategy):
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
             if self.entry_mode == 'touch':
                 self.sell()
-                self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+                swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
+                self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
@@ -149,6 +194,7 @@ class TrendFollowingStrategy(Strategy):
                 if self.data.Low[-1] <= self._stop_price:
                     self.position.close()
                     self._stop_price = None
+                    self._entry_atr = None
             else:
                 # Short position: update trailing stop to min of current stop and new swing high
                 new_stop = self._he.get_level_high_price(self.entry_level, lag=1)
@@ -158,6 +204,7 @@ class TrendFollowingStrategy(Strategy):
                 if self.data.High[-1] >= self._stop_price:
                     self.position.close()
                     self._stop_price = None
+                    self._entry_atr = None
 
     @classmethod
     def get_optimization_params(cls):
