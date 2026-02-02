@@ -8,6 +8,73 @@
 - Scripts in scripts/ should add `src/` and `src/strategies/` to sys.path for imports
 - Avoid importing via `from strategies import X` as strategies/__init__.py imports modules with optional dependencies (openai)
 
+- When tracking bar-based state (like _trend_start_bar), remember that _bar_index is incremented at the start of next()
+- Pending entry state pattern: Use `_pending_entry` dict with direction, swing_level, and prior bar data for delayed entry confirmation
+- Access current ATR via `self._he._base_dc._curr_atr` (stored on ATRDirectionalChange after update)
+
+---
+
+## 2026-02-02 - US-006
+- What was implemented: Added trend-break exit logic with exit_on_trend_break parameter
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added exit_on_trend_break class parameter (default False)
+  - Trend-break exit logic placed BEFORE trailing stop logic (takes precedence per acceptance criteria)
+  - For longs: exit when prev_trend == 1 and new_trend != 1 (uptrend breaks to neutral or downtrend)
+  - For shorts: exit when prev_trend == -1 and new_trend != -1 (downtrend breaks to neutral or uptrend)
+  - Clears _stop_price and _entry_atr on trend-break exit (consistent with stop exit cleanup)
+  - Uses position.is_long and position.is_short properties to check position direction
+
+---
+
+## 2026-02-02 - US-005
+- What was implemented: Added ATR-based stop offset with stop_mode parameter ('swing', 'atr', 'swing_atr')
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added stop_mode class parameter (default 'swing') and atr_stop_mult (default 1.0)
+  - Added _entry_atr instance variable to store ATR at entry for consistent calculation
+  - Created _get_current_atr() helper to access ATR from HierarchicalExtremes internal structure
+  - Created _calculate_stop(direction, entry_price, swing_stop) helper that centralizes stop calculation logic
+  - All entry points (touch, bounce, breakout for long/short) updated to use _calculate_stop()
+  - Clear _entry_atr on position close alongside _stop_price
+  - Note: trailing stop logic still uses swing levels for updates - ATR only affects initial stop placement
+
+---
+
+## 2026-02-02 - US-004
+- What was implemented: Added breakout entry mode to TrendFollowingStrategy
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Breakout mode reuses the _pending_entry dict structure from bounce mode (already includes prior_bar_high/prior_bar_low)
+  - Breakout mode: Sets pending entry on swing touch, confirms when price breaks prior bar high (long) or low (short)
+  - Unlike bounce mode, breakout doesn't clear pending entry on failure - allows breakout to happen on later bars
+  - Pending entry is still cleared when trend changes (already handled in existing code)
+  - Entry logic unified: `elif self.entry_mode in ('bounce', 'breakout')` for setting pending entry
+
+---
+
+## 2026-02-02 - US-003
+- What was implemented: Added bounce confirmation entry mode to TrendFollowingStrategy
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added entry_mode class parameter ('touch', 'bounce', 'breakout')
+  - Added _pending_entry state dict tracking direction, swing_level, prior_bar_high, prior_bar_low
+  - Bounce mode: Sets pending entry on swing touch, confirms on next bar if close is above (long) or below (short) swing level
+  - Clear _pending_entry when trend changes to avoid stale entries
+  - Check pending confirmation before new entry logic, clear after execution or failure
+  - Bounce mode produces fewer trades than touch mode due to filtering (5 vs 9 in 2-year test)
+
+---
+
+## 2026-02-02 - US-002
+- What was implemented: Added min_trend_bars parameter to TrendFollowingStrategy to wait after trend establishment before entry
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added _trend_start_bar instance variable in init() to track when current trend was established
+  - Trend change detection compares prev_trend vs new_trend to know when to reset _trend_start_bar
+  - The trend maturity check uses `bars_since_trend_start >= min_trend_bars` before allowing entries
+  - Parameter added to get_optimization_params() with range(0, 11, 2) giving values [0, 2, 4, 6, 8, 10]
+
 ---
 
 ## 2026-02-02 - US-001

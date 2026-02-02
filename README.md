@@ -13,18 +13,29 @@ A comprehensive Python framework for backtesting various trading strategies usin
 
 ## Setup
 
-### 1. Create and activate virtual environment
+### Prerequisites
+
+- Python 3.11+
+- [uv](https://docs.astral.sh/uv/) - Fast Python package manager
+- [TA-Lib](https://ta-lib.org/) - Technical analysis library (for MACD strategy)
+
 ```bash
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+# Install uv (if not already installed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Install TA-Lib (macOS)
+brew install ta-lib
+
+# Install TA-Lib (Ubuntu/Debian)
+# sudo apt-get install libta-lib-dev
 ```
 
-### 2. Install dependencies
+### Install dependencies
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
 
-### 3. (Optional) Set up OpenAI API for ChatGPT strategy
+### (Optional) Set up OpenAI API for ChatGPT strategy
 ```bash
 export OPENAI_API_KEY='your-api-key-here'
 ```
@@ -33,17 +44,17 @@ export OPENAI_API_KEY='your-api-key-here'
 
 ### List available strategies
 ```bash
-python src/main.py --list-strategies
+uv run python src/main.py --list-strategies
 ```
 
 ### Run a basic backtest
 ```bash
-python src/main.py --strategy sma --symbol AAPL --period 1y
+uv run python src/main.py --strategy sma --symbol AAPL --period 1y
 ```
 
 ### Custom parameters example
 ```bash
-python src/main.py --strategy rsi --symbol TSLA --period 6mo --rsi-period 21 --rsi-overbought 75
+uv run python src/main.py --strategy rsi --symbol TSLA --period 6mo --rsi-period 21 --rsi-overbought 75
 ```
 
 ## Available Strategies
@@ -60,7 +71,7 @@ python src/main.py --strategy rsi --symbol TSLA --period 6mo --rsi-period 21 --r
 
 ### Basic Usage
 ```bash
-python src/main.py --strategy STRATEGY --symbol SYMBOL [OPTIONS]
+uv run python src/main.py --strategy STRATEGY --symbol SYMBOL [OPTIONS]
 ```
 
 ### Core Arguments
@@ -125,30 +136,30 @@ python src/main.py --strategy STRATEGY --symbol SYMBOL [OPTIONS]
 ### Basic Examples
 ```bash
 # Simple SMA strategy on Apple stock
-python src/main.py --strategy sma --symbol AAPL
+uv run python src/main.py --strategy sma --symbol AAPL
 
 # RSI strategy on Tesla with custom parameters
-python src/main.py --strategy rsi --symbol TSLA --rsi-period 21 --rsi-overbought 75
+uv run python src/main.py --strategy rsi --symbol TSLA --rsi-period 21 --rsi-overbought 75
 
 # Bitcoin trading with FVG strategy
-python src/main.py --strategy fvg --symbol BTC-USD --period 1y
+uv run python src/main.py --strategy fvg --symbol BTC-USD --period 1y
 ```
 
 ### Advanced Examples
 ```bash
 # Optimize strategy parameters (each strategy defines its own optimization ranges)
-python src/main.py --strategy sma --symbol SPY --period 2y --optimize
-python src/main.py --strategy rsi --symbol AAPL --period 1y --optimize
-python src/main.py --strategy fvg --symbol BTC-USD --period 6mo --optimize
+uv run python src/main.py --strategy sma --symbol SPY --period 2y --optimize
+uv run python src/main.py --strategy rsi --symbol AAPL --period 1y --optimize
+uv run python src/main.py --strategy fvg --symbol BTC-USD --period 6mo --optimize
 
 # High-frequency trading simulation
-python src/main.py --strategy sma --symbol AAPL --period 5d --interval 5m --cash 10000
+uv run python src/main.py --strategy sma --symbol AAPL --period 5d --interval 5m --cash 10000
 
 # Custom date range with specific commission
-python src/main.py --strategy rsi --symbol MSFT --start 2023-01-01 --end 2023-12-31 --commission 0.001
+uv run python src/main.py --strategy rsi --symbol MSFT --start 2023-01-01 --end 2023-12-31 --commission 0.001
 
 # Multiple parameter customization
-python src/main.py --strategy smamacd --symbol QQQ --period 1y --sma-period 20 --macd-fast 10 --macd-slow 30
+uv run python src/main.py --strategy smamacd --symbol QQQ --period 1y --sma-period 20 --macd-fast 10 --macd-slow 30
 ```
 
 ### ChatGPT Strategy (Requires OpenAI API)
@@ -157,10 +168,10 @@ python src/main.py --strategy smamacd --symbol QQQ --period 1y --sma-period 20 -
 export OPENAI_API_KEY='your-api-key-here'
 
 # Run ChatGPT strategy
-python src/main.py --strategy chatgpt --symbol AAPL --period 3mo
+uv run python src/main.py --strategy chatgpt --symbol AAPL --period 3mo
 
 # Bitcoin example with higher cash for expensive asset
-python src/main.py --strategy chatgpt --symbol BTC-USD --start 2024-01-01 --cash 1000000
+uv run python src/main.py --strategy chatgpt --symbol BTC-USD --start 2024-01-01 --cash 1000000
 ```
 
 ## Performance Metrics
@@ -201,14 +212,15 @@ class MyStrategy(Strategy):
 
 ### Common Issues
 
-1. **"Module not found" errors**: Ensure virtual environment is activated
+1. **"Module not found" errors**: Run `uv sync` to install dependencies
 2. **"No data loaded"**: Check symbol name and date ranges
 3. **ChatGPT API errors**: Verify API key is set and has credits
 4. **Plot not showing**: Use `--plot` flag or check display settings
+5. **TA-Lib errors**: Ensure TA-Lib is installed via brew/apt (see Setup)
 
 ### Getting Help
 ```bash
-python src/main.py --help
+uv run python src/main.py --help
 ```
 
 ## Dependencies
@@ -217,7 +229,9 @@ python src/main.py --help
 - `yfinance` - Market data provider
 - `pandas` - Data manipulation
 - `numpy` - Numerical computing
-- `talib` - Technical analysis (for MACD strategy)
+- `matplotlib` - Plotting
+- `mplfinance` - Financial charting
+- `ta-lib` - Technical analysis (for MACD strategy)
 - `openai` - ChatGPT integration (optional)
 
 ## License

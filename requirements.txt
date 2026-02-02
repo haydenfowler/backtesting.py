@@ -4,3 +4,5 @@ numpy>=1.21.0
 yfinance>=0.2.18
 openai>=1.0.0
 matplotlib>=3.6.0
+ta-lib>=0.4.0
+mplfinance>=0.12.0

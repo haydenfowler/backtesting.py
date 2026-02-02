@@ -1,0 +1,161 @@
+{
+  "project": "Backtesting Framework",
+  "branchName": "ralph/trend-following-strategy",
+  "description": "Trend Following Strategy - A trading strategy that uses HierarchicalExtremes market structure to identify trends via higher highs/higher lows patterns and enters on pullbacks to swing points with trailing stops",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Create TrendFollowingStrategy class file with basic structure",
+      "description": "As a developer, I need a new strategy file that imports HierarchicalExtremes and sets up the basic class structure so that the market structure logic can drive trading decisions.",
+      "acceptanceCriteria": [
+        "Create src/strategies/trend_following_strategy.py",
+        "Import HierarchicalExtremes from strategies.market_structure.hierarchical_extremes (note: use underscore for Python import)",
+        "Create TrendFollowingStrategy class extending backtesting.Strategy",
+        "Define class-level parameters: trend_level=2, entry_level=1, atr_lookback=14, levels=4",
+        "Add docstring: 'Trend following strategy using hierarchical market structure'",
+        "Implement empty init() and next() methods that pass",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "Initialize HierarchicalExtremes and state in init method",
+      "description": "As a developer, I need to initialize the HierarchicalExtremes detector in the strategy's init() method so that swing points are tracked throughout the backtest.",
+      "acceptanceCriteria": [
+        "In init(), instantiate self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)",
+        "Store OHLC numpy arrays: self._high, self._low, self._close from self.data",
+        "Initialize self._bar_index = 0 for tracking current bar",
+        "Initialize self._trend = 0 (0=neutral, 1=uptrend, -1=downtrend)",
+        "Initialize self._stop_price = None for trailing stop tracking",
+        "Typecheck passes"
+      ],
+      "priority": 2,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "Implement bar-by-bar HierarchicalExtremes update in next method",
+      "description": "As a developer, I need to update the HierarchicalExtremes detector each bar so that swing points are calculated incrementally.",
+      "acceptanceCriteria": [
+        "In next(), call self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)",
+        "Increment self._bar_index after each update",
+        "Strategy runs without errors on sample data",
+        "Typecheck passes"
+      ],
+      "priority": 3,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "Implement trend detection logic",
+      "description": "As a trader, I want the strategy to identify uptrends and downtrends using higher highs/higher lows and lower highs/lower lows at the trend level.",
+      "acceptanceCriteria": [
+        "Get current and prior highs: curr_high = self._he.get_level_high_price(self.trend_level, lag=0), prior_high = self._he.get_level_high_price(self.trend_level, lag=1)",
+        "Get current and prior lows: curr_low = self._he.get_level_low_price(self.trend_level, lag=0), prior_low = self._he.get_level_low_price(self.trend_level, lag=1)",
+        "Set self._trend = 1 (uptrend) when curr_high > prior_high AND curr_low > prior_low",
+        "Set self._trend = -1 (downtrend) when curr_high < prior_high AND curr_low < prior_low",
+        "Set self._trend = 0 (neutral) for mixed patterns or when values are NaN",
+        "Typecheck passes"
+      ],
+      "priority": 4,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "Implement pullback entry logic for long positions",
+      "description": "As a trader, I want to enter long positions when price pulls back to a swing low during an uptrend.",
+      "acceptanceCriteria": [
+        "Get entry level swing low: entry_low = self._he.get_level_low_price(self.entry_level)",
+        "Check for long entry: self._trend == 1 AND not self.position AND self.data.Low[-1] <= entry_low",
+        "Execute long entry via self.buy()",
+        "Set initial stop: self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)",
+        "Typecheck passes"
+      ],
+      "priority": 5,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "Implement pullback entry logic for short positions",
+      "description": "As a trader, I want to enter short positions when price pulls back to a swing high during a downtrend.",
+      "acceptanceCriteria": [
+        "Get entry level swing high: entry_high = self._he.get_level_high_price(self.entry_level)",
+        "Check for short entry: self._trend == -1 AND not self.position AND self.data.High[-1] >= entry_high",
+        "Execute short entry via self.sell()",
+        "Set initial stop: self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)",
+        "Typecheck passes"
+      ],
+      "priority": 6,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "Implement trailing stop logic for position management",
+      "description": "As a trader, I want my stop loss to trail at the prior swing point so that I lock in profits as the trend continues.",
+      "acceptanceCriteria": [
+        "For long positions: update self._stop_price to max of current stop and new entry_level swing low (lag=1)",
+        "For short positions: update self._stop_price to min of current stop and new entry_level swing high (lag=1)",
+        "Exit long when self.data.Low[-1] <= self._stop_price via self.position.close()",
+        "Exit short when self.data.High[-1] >= self._stop_price via self.position.close()",
+        "Reset self._stop_price = None after closing position",
+        "Typecheck passes"
+      ],
+      "priority": 7,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "title": "Register strategy in strategies package",
+      "description": "As a user, I want to run the strategy via CLI using --strategy trendfollowing so that it integrates with the existing framework.",
+      "acceptanceCriteria": [
+        "Add import in src/strategies/__init__.py: from .trend_following_strategy import TrendFollowingStrategy",
+        "Add to STRATEGIES dict: 'trendfollowing': TrendFollowingStrategy, 'trend_following': TrendFollowingStrategy, 'tf': TrendFollowingStrategy",
+        "Add 'TrendFollowingStrategy' to __all__ list",
+        "Typecheck passes"
+      ],
+      "priority": 8,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "Implement optimization parameters method",
+      "description": "As a user, I want to optimize strategy parameters so that I can find the best configuration for different markets.",
+      "acceptanceCriteria": [
+        "Add get_optimization_params() classmethod to TrendFollowingStrategy",
+        "Return dict with trend_level: range(1, 4), entry_level: range(0, 3), atr_lookback: range(10, 51, 10)",
+        "Add constraint: lambda param: param.entry_level < param.trend_level",
+        "Set maximize: 'Return [%]'",
+        "Typecheck passes"
+      ],
+      "priority": 9,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "Add CLI parameter support for trend following strategy",
+      "description": "As a user, I want to pass strategy parameters via command line so that I can test different configurations without modifying code.",
+      "acceptanceCriteria": [
+        "Add --trend-level argument (type=int) to main.py argument parser",
+        "Add --entry-level argument (type=int) to main.py argument parser",
+        "Add --tf-atr-lookback argument (type=int) to main.py argument parser",
+        "In create_strategy_instance(), handle 'trendfollowing'/'trend_following'/'tf' strategies",
+        "Set CustomStrategy.trend_level, entry_level, atr_lookback from args if provided",
+        "Typecheck passes"
+      ],
+      "priority": 10,
+      "passes": true,
+      "notes": ""
+    }
+  ]
+}

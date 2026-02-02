@@ -1,0 +1,108 @@
+## Codebase Patterns
+- HierarchicalExtremes is in `strategies.market_structure` package (use `from strategies.market_structure.hierarchical_extremes import HierarchicalExtremes`)
+- Access OHLC data via `self.data.High.s.to_numpy()` (`.s` for pandas Series, then `.to_numpy()`)
+- No mypy installed - use Python syntax checks with `python3 -m py_compile`
+- Use `uv` for package management when available
+
+---
+
+## 2026-01-31 - US-010
+- What was implemented: Added CLI parameter support for trend following strategy in main.py
+- Files changed: src/main.py
+- **Learnings for future iterations:**
+  - CLI parameters for strategies follow naming convention: `--param-name` (with hyphens, not underscores)
+  - Use `args.param_name` (with underscores) to access parsed argument values in Python
+  - Strategy-specific handlers in `create_strategy_instance()` use elif blocks based on strategy aliases
+  - Custom parameters are set on a dynamically created `CustomStrategy` subclass
+
+---
+
+## 2026-01-31 - US-009
+- What was implemented: Added get_optimization_params() classmethod for parameter optimization
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - `get_optimization_params()` is a classmethod that returns a dict with parameter ranges
+  - Include `maximize` key to specify which metric to optimize (e.g., 'Return [%]', 'Equity Final [$]')
+  - Include `constraint` key with a lambda to enforce parameter relationships (e.g., entry_level < trend_level)
+  - Use `range(start, stop, step)` for parameter ranges in optimization
+
+---
+
+## 2026-01-31 - US-008
+- What was implemented: Registered TrendFollowingStrategy in the strategies package __init__.py
+- Files changed: src/strategies/__init__.py
+- **Learnings for future iterations:**
+  - Add new strategies to three places in __init__.py: import, STRATEGIES dict, and __all__ list
+  - Strategy aliases in STRATEGIES dict allow multiple CLI invocation names (e.g., 'trendfollowing', 'trend_following', 'tf')
+  - Use `python3 -m py_compile` for syntax checking when mypy is not available
+  - Full import testing may fail due to missing dependencies in other strategies; syntax check is sufficient
+
+---
+
+## 2026-01-31 - US-007
+- What was implemented: Added trailing stop logic for position management in next() method
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Use `self.position.is_long` to check if position is long (True) or short (False)
+  - Trailing stop for longs: update to max(current_stop, new_swing_low) - always trail upward
+  - Trailing stop for shorts: update to min(current_stop, new_swing_high) - always trail downward
+  - Exit via `self.position.close()` when price hits the stop level
+  - Always reset `_stop_price = None` after closing to prevent stale stop values
+  - Check `not math.isnan(new_stop)` before updating stop - swing points may not exist
+
+---
+
+## 2026-01-31 - US-006
+- What was implemented: Added pullback entry logic for short positions in next() method
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Short entry condition: downtrend (self._trend == -1) + no position + price pulls back to entry-level swing high
+  - Mirror logic of long entry: check `not math.isnan(entry_high)` before comparing prices
+  - Initial stop is set to the prior swing high (lag=1) at the entry level
+  - Symmetry with long logic: long uses Low/buy/swing_low, short uses High/sell/swing_high
+
+---
+
+## 2026-01-31 - US-005
+- What was implemented: Added pullback entry logic for long positions in next() method
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Long entry condition: uptrend (self._trend == 1) + no position + price pulls back to entry-level swing low
+  - Must check `not math.isnan(entry_low)` before comparing prices to avoid NaN comparison issues
+  - Initial stop is set to the prior swing low (lag=1) at the entry level
+  - Strategy executes correctly with long entries; trades show as 0 until exit logic (US-007) is implemented
+
+---
+
+## 2026-01-31 - US-004
+- What was implemented: Added trend detection logic in next() method using HierarchicalExtremes
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - `get_level_high_price(level, lag)` and `get_level_low_price(level, lag)` return `np.nan` when no extreme exists
+  - Use `math.isnan()` from standard library to check for NaN values (more readable than numpy)
+  - Trend detection requires at least 2 extremes at the trend level (current and prior) before it can determine a trend
+  - Uptrend: higher high AND higher low; Downtrend: lower high AND lower low; otherwise neutral
+
+---
+
+## 2026-01-31 - US-003
+- What was implemented: Added bar-by-bar HierarchicalExtremes update in the next() method
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - HierarchicalExtremes.update() takes (i, time_index, high, low, close) where i is the bar index
+  - Must increment _bar_index after each update() call
+  - Strategy runs without errors even with no trading logic (returns $100k unchanged)
+  - Use `pip3 install` for dependencies when testing locally; uv build has pyproject.toml configuration issues
+
+---
+
+## 2026-01-31 - US-002
+- What was implemented: Initialized HierarchicalExtremes detector and strategy state variables in init() method
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - HierarchicalExtremes constructor takes `levels` and `atr_lookback` parameters
+  - backtesting.Strategy provides self.data with High, Low, Close attributes
+  - Need to access pandas Series via `.s` property then convert to numpy with `.to_numpy()`
+  - State tracking: `_trend` (0=neutral, 1=up, -1=down), `_stop_price` for trailing stop, `_bar_index` for update tracking
+
+---

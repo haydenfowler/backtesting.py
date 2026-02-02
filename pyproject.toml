@@ -1,0 +1,23 @@
+[project]
+name = "backtesting-framework"
+version = "0.1.0"
+description = "A comprehensive Python framework for backtesting various trading strategies"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "backtesting>=0.3.3",
+    "pandas>=1.5.0",
+    "numpy>=1.21.0",
+    "yfinance>=0.2.18",
+    "openai>=1.0.0",
+    "matplotlib>=3.6.0",
+    "ta-lib>=0.4.0",
+    "mplfinance>=0.12.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+]
