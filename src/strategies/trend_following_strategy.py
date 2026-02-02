@@ -14,6 +14,7 @@ class TrendFollowingStrategy(Strategy):
     entry_level = 1
     atr_lookback = 14
     levels = 4
+    min_trend_bars = 0  # Minimum bars to wait after trend is established before entry
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -22,6 +23,7 @@ class TrendFollowingStrategy(Strategy):
         self._close = self.data.Close.s.to_numpy()
         self._bar_index = 0
         self._trend = 0  # 0=neutral, 1=uptrend, -1=downtrend
+        self._trend_start_bar = 0  # Bar when current trend was established
         self._stop_price = None
 
     def next(self):
@@ -35,28 +37,38 @@ class TrendFollowingStrategy(Strategy):
         prior_low = self._he.get_level_low_price(self.trend_level, lag=1)
 
         # Check for NaN values - if any are NaN, set neutral trend
+        prev_trend = self._trend
         if math.isnan(curr_high) or math.isnan(prior_high) or math.isnan(curr_low) or math.isnan(prior_low):
-            self._trend = 0
+            new_trend = 0
         elif curr_high > prior_high and curr_low > prior_low:
             # Higher high AND higher low = uptrend
-            self._trend = 1
+            new_trend = 1
         elif curr_high < prior_high and curr_low < prior_low:
             # Lower high AND lower low = downtrend
-            self._trend = -1
+            new_trend = -1
         else:
             # Mixed pattern = neutral
-            self._trend = 0
+            new_trend = 0
+
+        # Track when trend changes from neutral or opposite direction
+        if new_trend != 0 and (prev_trend == 0 or prev_trend != new_trend):
+            self._trend_start_bar = self._bar_index
+        self._trend = new_trend
+
+        # Check if trend has been established long enough for entry
+        bars_since_trend_start = self._bar_index - self._trend_start_bar
+        trend_mature = bars_since_trend_start >= self.min_trend_bars
 
         # Long entry logic: enter when price pulls back to swing low during uptrend
         entry_low = self._he.get_level_low_price(self.entry_level)
-        if (self._trend == 1 and not self.position and
+        if (self._trend == 1 and not self.position and trend_mature and
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
             self.buy()
             self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
 
         # Short entry logic: enter when price pulls back to swing high during downtrend
         entry_high = self._he.get_level_high_price(self.entry_level)
-        if (self._trend == -1 and not self.position and
+        if (self._trend == -1 and not self.position and trend_mature and
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
             self.sell()
             self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
@@ -89,6 +101,7 @@ class TrendFollowingStrategy(Strategy):
             'trend_level': range(1, 4),
             'entry_level': range(0, 3),
             'atr_lookback': range(10, 51, 10),
+            'min_trend_bars': range(0, 11, 2),
             'maximize': 'Return [%]',
             'constraint': lambda param: param.entry_level < param.trend_level
         }
