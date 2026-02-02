@@ -10,6 +10,7 @@ from .fvgStrategy import FvgStrategy
 from .sma_cross import SmaCross
 from .rsi_strategy import RSIStrategy
 from .sma_macd_strategy import SmaMacdStrategy
+from .trend_following_strategy import TrendFollowingStrategy
 
 # Strategy registry for CLI selection
 STRATEGIES = {
@@ -21,6 +22,9 @@ STRATEGIES = {
     'rsi': RSIStrategy,
     'smamacd': SmaMacdStrategy,
     'sma_macd': SmaMacdStrategy,  # Alias for smamacd
+    'trendfollowing': TrendFollowingStrategy,
+    'trend_following': TrendFollowingStrategy,
+    'tf': TrendFollowingStrategy,
 }
 
 # Export strategies
@@ -30,6 +34,7 @@ __all__ = [
     'SmaCross',
     'RSIStrategy',
     'SmaMacdStrategy',
+    'TrendFollowingStrategy',
     'STRATEGIES',
 ]
 

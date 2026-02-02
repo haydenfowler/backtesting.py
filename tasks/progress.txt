@@ -1,0 +1,24 @@
+## Codebase Patterns
+- HierarchicalExtremes is in `strategies.market_structure` package (use `from market_structure.hierarchical_extremes import HierarchicalExtremes` when importing from within strategies/)
+- Access OHLC data via `self.data.High.s.to_numpy()` (`.s` for pandas Series, then `.to_numpy()`)
+- No mypy installed - use Python syntax checks with `python3 -m py_compile`
+- Use `uv` for package management when available
+- TrendFollowingStrategy is in `src/strategies/trend_following_strategy.py`
+- Strategy aliases: 'trendfollowing', 'trend_following', 'tf'
+- Scripts in scripts/ should add `src/` and `src/strategies/` to sys.path for imports
+- Avoid importing via `from strategies import X` as strategies/__init__.py imports modules with optional dependencies (openai)
+
+---
+
+## 2026-02-02 - US-001
+- What was implemented: Created scripts/run_baseline.py for running baseline backtests on 7 tickers
+- Files changed: scripts/run_baseline.py (created), src/strategies/trend_following_strategy.py (fixed import), src/strategies/__init__.py (added TrendFollowingStrategy)
+- **Learnings for future iterations:**
+  - Scripts should import TrendFollowingStrategy directly via `from trend_following_strategy import TrendFollowingStrategy` after adding `src/strategies/` to sys.path
+  - The strategies/__init__.py imports chatgpt_strategy which requires openai - avoid triggering this import chain
+  - Changed HierarchicalExtremes import to `from market_structure.hierarchical_extremes import ...` (relative path without strategies prefix)
+  - Baseline results show negative expectancy (-7.72% avg return, 0.95 profit factor) - optimization needed
+  - JSON results saved to runs/baseline-{ticker}/results.json with full metrics
+
+---
+

@@ -1,0 +1,178 @@
+{
+  "project": "Backtesting Framework",
+  "branchName": "ralph/optimize-trend-following",
+  "description": "Optimize Trend Following Strategy - Systematic redesign of TrendFollowingStrategy to achieve positive expectancy through improved entry timing, stop placement, trend detection, and exit logic",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Create baseline backtest runner script",
+      "description": "As a developer, I need a script to run baseline backtests on all test tickers so that I have a reference point for improvements.",
+      "acceptanceCriteria": [
+        "Create scripts/run_baseline.py that runs TrendFollowingStrategy backtest on AAPL, MSFT, SPY, GOOGL, AMZN, META, NVDA",
+        "Use 5 years of data (2021-01-01 to 2026-01-01)",
+        "Save results to runs/baseline-{ticker}/ directories as JSON files",
+        "Print summary table with Return, Win Rate, Profit Factor, Trades, Max Drawdown for each ticker",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "Add min_trend_bars parameter to TrendFollowingStrategy",
+      "description": "As a trader, I want the strategy to wait for a minimum number of bars after trend is established before entering so that I avoid choppy setups.",
+      "acceptanceCriteria": [
+        "Add class-level parameter min_trend_bars=0 to TrendFollowingStrategy",
+        "Track _trend_start_bar when trend changes from neutral or opposite direction",
+        "Only allow entries when current_bar - _trend_start_bar >= min_trend_bars",
+        "Update get_optimization_params() to include min_trend_bars: range(0, 11, 2)",
+        "Typecheck passes"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "Add bounce confirmation entry mode",
+      "description": "As a trader, I want entries to require price to move away from swing level before entering so that I avoid catching falling knives.",
+      "acceptanceCriteria": [
+        "Add class-level parameter entry_mode='touch' (options: 'touch', 'bounce', 'breakout')",
+        "For 'bounce' mode: after price touches swing level, require next bar to close above (long) or below (short) the swing level",
+        "Track _pending_entry state with swing level and direction when touch occurs",
+        "Execute entry on confirmation bar if conditions still valid",
+        "Typecheck passes"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "Add breakout entry mode",
+      "description": "As a trader, I want an alternative entry mode that enters on break of prior bar high/low after pullback.",
+      "acceptanceCriteria": [
+        "For 'breakout' mode: after price touches swing level, enter when price breaks prior bar high (long) or low (short)",
+        "Store prior bar high/low when swing level is touched",
+        "Execute entry when breakout occurs if trend still valid",
+        "Clear pending entry if trend changes before breakout",
+        "Typecheck passes"
+      ],
+      "priority": 4,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "Add ATR-based stop offset",
+      "description": "As a trader, I want stops placed with an ATR buffer from swing levels so that normal volatility doesn't stop me out prematurely.",
+      "acceptanceCriteria": [
+        "Add class-level parameter stop_mode='swing' (options: 'swing', 'atr', 'swing_atr')",
+        "Add class-level parameter atr_stop_mult=1.0 for ATR multiplier",
+        "For 'atr' mode: set stop at entry price minus/plus atr_stop_mult * ATR",
+        "For 'swing_atr' mode: set stop at swing level minus/plus atr_stop_mult * ATR",
+        "Store ATR value at entry for consistent stop calculation",
+        "Typecheck passes"
+      ],
+      "priority": 5,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "Add trend-break exit logic",
+      "description": "As a trader, I want to exit positions when trend structure breaks so that I don't ride losing positions down.",
+      "acceptanceCriteria": [
+        "Add class-level parameter exit_on_trend_break=False",
+        "When enabled, exit long position when lower-low forms at trend_level (self._trend changes to -1 or 0)",
+        "When enabled, exit short position when higher-high forms at trend_level (self._trend changes to 1 or 0)",
+        "Exit via trend break takes precedence over waiting for stop hit",
+        "Typecheck passes"
+      ],
+      "priority": 6,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "Add risk-based position sizing",
+      "description": "As a trader, I want position size calculated based on stop distance so that each trade risks a consistent percentage of capital.",
+      "acceptanceCriteria": [
+        "Add class-level parameter risk_per_trade=0.02 (2% default)",
+        "Add class-level parameter use_risk_sizing=False",
+        "When enabled, calculate size as: (equity * risk_per_trade) / stop_distance",
+        "Clamp position size to available equity",
+        "Pass calculated size to self.buy(size=...) or self.sell(size=...)",
+        "Typecheck passes"
+      ],
+      "priority": 7,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "title": "Add re-entry after stop-out capability",
+      "description": "As a trader, I want the ability to re-enter a trend after getting stopped out if the trend is still valid.",
+      "acceptanceCriteria": [
+        "Add class-level parameter max_entries_per_trend=1",
+        "Add class-level parameter reentry_cooldown_bars=5",
+        "Track _entries_this_trend counter, reset when trend changes",
+        "Track _last_exit_bar to enforce cooldown period",
+        "Allow new entry only if entries < max_entries_per_trend and bars since exit >= cooldown",
+        "Typecheck passes"
+      ],
+      "priority": 8,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "Add moving average trend filter",
+      "description": "As a trader, I want an optional moving average filter to confirm trend direction so that I avoid counter-trend entries.",
+      "acceptanceCriteria": [
+        "Add class-level parameter use_ma_filter=False",
+        "Add class-level parameter ma_period=50",
+        "Calculate simple moving average of close prices in init()",
+        "When enabled, only allow long entries when close > MA, short entries when close < MA",
+        "Update get_optimization_params() to include ma_period: [20, 50, 100, 200]",
+        "Typecheck passes"
+      ],
+      "priority": 9,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "Create experiment comparison script",
+      "description": "As a developer, I need a script to compare results across different experiment runs.",
+      "acceptanceCriteria": [
+        "Create scripts/compare_experiments.py",
+        "Read all JSON result files from runs/ subdirectories",
+        "Calculate aggregate metrics across tickers for each experiment",
+        "Rank experiments by composite score: (return + sharpe - max_dd) / 3",
+        "Output markdown table comparing top experiments",
+        "Typecheck passes"
+      ],
+      "priority": 10,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "title": "Create parameter sweep runner script",
+      "description": "As a developer, I need a script to systematically test parameter combinations and save results.",
+      "acceptanceCriteria": [
+        "Create scripts/run_sweep.py that accepts parameter combinations via command line",
+        "Run backtest on all 7 tickers with specified parameters",
+        "Save results to runs/{experiment-id}/ with experiment config and per-ticker results",
+        "Generate experiment-id from parameter values (e.g., 'bounce-atr1.5-trend3')",
+        "Print summary and save to runs/{experiment-id}/summary.md",
+        "Typecheck passes"
+      ],
+      "priority": 11,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}
