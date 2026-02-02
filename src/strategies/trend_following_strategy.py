@@ -18,6 +18,7 @@ class TrendFollowingStrategy(Strategy):
     entry_mode = 'touch'  # Entry mode: 'touch', 'bounce', 'breakout'
     stop_mode = 'swing'  # Stop mode: 'swing', 'atr', 'swing_atr'
     atr_stop_mult = 1.0  # ATR multiplier for stop calculation
+    exit_on_trend_break = False  # Exit position when trend structure breaks
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -182,6 +183,19 @@ class TrendFollowingStrategy(Strategy):
                     'prior_bar_high': float(self.data.High[-1]),
                     'prior_bar_low': float(self.data.Low[-1])
                 }
+
+        # Trend-break exit logic (takes precedence over trailing stop)
+        if self.exit_on_trend_break and self.position:
+            if self.position.is_long and new_trend != 1 and prev_trend == 1:
+                # Exit long when uptrend breaks (trend changes to neutral or downtrend)
+                self.position.close()
+                self._stop_price = None
+                self._entry_atr = None
+            elif self.position.is_short and new_trend != -1 and prev_trend == -1:
+                # Exit short when downtrend breaks (trend changes to neutral or uptrend)
+                self.position.close()
+                self._stop_price = None
+                self._entry_atr = None
 
         # Trailing stop logic for position management
         if self.position and self._stop_price is not None:
