@@ -15,6 +15,7 @@ class TrendFollowingStrategy(Strategy):
     atr_lookback = 14
     levels = 4
     min_trend_bars = 0  # Minimum bars to wait after trend is established before entry
+    entry_mode = 'touch'  # Entry mode: 'touch', 'bounce', 'breakout'
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -25,6 +26,8 @@ class TrendFollowingStrategy(Strategy):
         self._trend = 0  # 0=neutral, 1=uptrend, -1=downtrend
         self._trend_start_bar = 0  # Bar when current trend was established
         self._stop_price = None
+        # Pending entry state for bounce/breakout modes
+        self._pending_entry = None  # {'direction': 1/-1, 'swing_level': price, 'prior_bar_high': price, 'prior_bar_low': price}
 
     def next(self):
         self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)
@@ -59,19 +62,67 @@ class TrendFollowingStrategy(Strategy):
         bars_since_trend_start = self._bar_index - self._trend_start_bar
         trend_mature = bars_since_trend_start >= self.min_trend_bars
 
-        # Long entry logic: enter when price pulls back to swing low during uptrend
-        entry_low = self._he.get_level_low_price(self.entry_level)
-        if (self._trend == 1 and not self.position and trend_mature and
-                not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
-            self.buy()
-            self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+        # Clear pending entry if trend changes
+        if self._pending_entry is not None and self._trend != self._pending_entry['direction']:
+            self._pending_entry = None
 
-        # Short entry logic: enter when price pulls back to swing high during downtrend
+        # Check for pending entry confirmation (bounce/breakout modes)
+        if self._pending_entry is not None and not self.position:
+            pending = self._pending_entry
+            if self.entry_mode == 'bounce':
+                # Bounce confirmation: close must be on the right side of swing level
+                if pending['direction'] == 1:  # Long
+                    if self.data.Close[-1] > pending['swing_level']:
+                        self.buy()
+                        self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+                        self._pending_entry = None
+                    else:
+                        # Confirmation failed, clear pending
+                        self._pending_entry = None
+                else:  # Short
+                    if self.data.Close[-1] < pending['swing_level']:
+                        self.sell()
+                        self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+                        self._pending_entry = None
+                    else:
+                        # Confirmation failed, clear pending
+                        self._pending_entry = None
+
+        # Entry logic based on mode
+        entry_low = self._he.get_level_low_price(self.entry_level)
         entry_high = self._he.get_level_high_price(self.entry_level)
+
+        # Long entry logic: price pulls back to swing low during uptrend
+        if (self._trend == 1 and not self.position and trend_mature and
+                self._pending_entry is None and
+                not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
+            if self.entry_mode == 'touch':
+                self.buy()
+                self._stop_price = self._he.get_level_low_price(self.entry_level, lag=1)
+            elif self.entry_mode == 'bounce':
+                # Set pending entry, confirmation on next bar
+                self._pending_entry = {
+                    'direction': 1,
+                    'swing_level': entry_low,
+                    'prior_bar_high': float(self.data.High[-1]),
+                    'prior_bar_low': float(self.data.Low[-1])
+                }
+
+        # Short entry logic: price pulls back to swing high during downtrend
         if (self._trend == -1 and not self.position and trend_mature and
+                self._pending_entry is None and
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
-            self.sell()
-            self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+            if self.entry_mode == 'touch':
+                self.sell()
+                self._stop_price = self._he.get_level_high_price(self.entry_level, lag=1)
+            elif self.entry_mode == 'bounce':
+                # Set pending entry, confirmation on next bar
+                self._pending_entry = {
+                    'direction': -1,
+                    'swing_level': entry_high,
+                    'prior_bar_high': float(self.data.High[-1]),
+                    'prior_bar_low': float(self.data.Low[-1])
+                }
 
         # Trailing stop logic for position management
         if self.position and self._stop_price is not None:
