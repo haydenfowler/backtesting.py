@@ -12,7 +12,14 @@ Example usage:
 """
 
 import argparse
+import json
+import os
+import shutil
+import subprocess
 import sys
+from datetime import datetime
+import numpy as np
+import pandas as pd
 from backtesting import Backtest
 from data_loader import load_yahoo_finance_data
 from strategies import get_strategy, list_strategies
@@ -122,6 +129,25 @@ Examples:
         '--plot-volume',
         action='store_true',
         help='Include volume in plots'
+    )
+    
+    parser.add_argument(
+        '--json',
+        action='store_true',
+        help='Save results as JSON file (uses same naming convention as HTML plots)'
+    )
+    
+    parser.add_argument(
+        '--run-id',
+        type=str,
+        help='Unique ID for this backtest run (auto-generated if not provided). Creates a folder with this ID containing all outputs.'
+    )
+    
+    parser.add_argument(
+        '--output-dir',
+        type=str,
+        default='runs',
+        help='Directory to store run folders (default: runs)'
     )
     
     # Strategy-specific parameters
@@ -304,9 +330,242 @@ def create_strategy_instance(args):
 
     return CustomStrategy
 
+def generate_run_id(strategy_name, args=None):
+    """Generate a unique run ID based on timestamp and strategy."""
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    # Short strategy name
+    strategy_short = strategy_name[:10].lower().replace('_', '-')
+    return f"{timestamp}-{strategy_short}"
+
+def get_git_info():
+    """Get current git commit hash and branch."""
+    try:
+        commit_hash = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], 
+            stderr=subprocess.DEVNULL
+        ).decode().strip()[:8]
+        branch = subprocess.check_output(
+            ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
+            stderr=subprocess.DEVNULL
+        ).decode().strip()
+        return {'commit': commit_hash, 'branch': branch}
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return {'commit': None, 'branch': None}
+
+def setup_run_directory(run_id, output_dir='runs'):
+    """Create run directory and return its path."""
+    run_path = os.path.join(output_dir, run_id)
+    os.makedirs(run_path, exist_ok=True)
+    return run_path
+
+def save_run_metadata(run_path, args, strategy_class, data, run_id):
+    """Save metadata about this run."""
+    metadata = {
+        'run_id': run_id,
+        'timestamp': datetime.now().isoformat(),
+        'command': ' '.join(sys.argv),
+        'strategy': args.strategy,
+        'strategy_class': strategy_class.__name__,
+        'symbol': args.symbol,
+        'cash': args.cash,
+        'commission': args.commission,
+        'data_points': len(data) if data is not None else 0,
+        'data_start': data.index[0].isoformat() if data is not None and len(data) > 0 else None,
+        'data_end': data.index[-1].isoformat() if data is not None and len(data) > 0 else None,
+    }
+    
+    # Add date range info
+    if args.start and args.end:
+        metadata['start_date'] = args.start
+        metadata['end_date'] = args.end
+    elif args.period:
+        metadata['period'] = args.period
+    if args.interval:
+        metadata['interval'] = args.interval
+    
+    # Add strategy-specific parameters
+    strategy_params = {}
+    if args.strategy.lower() in ['sma', 'smacross']:
+        if args.n1:
+            strategy_params['n1'] = args.n1
+        if args.n2:
+            strategy_params['n2'] = args.n2
+    elif args.strategy.lower() == 'rsi':
+        if args.rsi_period:
+            strategy_params['rsi_period'] = args.rsi_period
+        if args.rsi_overbought:
+            strategy_params['rsi_overbought'] = args.rsi_overbought
+        if args.rsi_oversold:
+            strategy_params['rsi_oversold'] = args.rsi_oversold
+    elif args.strategy.lower() in ['trendfollowing', 'trend_following', 'tf']:
+        if args.trend_level:
+            strategy_params['trend_level'] = args.trend_level
+        if args.entry_level:
+            strategy_params['entry_level'] = args.entry_level
+        if args.tf_atr_lookback:
+            strategy_params['atr_lookback'] = args.tf_atr_lookback
+    
+    if strategy_params:
+        metadata['strategy_parameters'] = strategy_params
+    
+    # Add git info
+    git_info = get_git_info()
+    metadata['git'] = git_info
+    
+    # Save metadata
+    metadata_path = os.path.join(run_path, 'run_metadata.json')
+    with open(metadata_path, 'w') as f:
+        json.dump(metadata, f, indent=2)
+    
+    return metadata
+
+def get_strategy_filename(strategy_class):
+    """Get filename for strategy output (matches HTML naming convention)."""
+    # Get the class name (extract from full class path if needed)
+    class_name = strategy_class.__name__
+    
+    # If it's CustomStrategy, try to get the base class name
+    if class_name == 'CustomStrategy':
+        # Get the base class (first non-CustomStrategy in MRO)
+        for base in strategy_class.__mro__:
+            if base.__name__ != 'CustomStrategy' and base.__name__ != 'Strategy' and base.__name__ != 'object':
+                class_name = base.__name__
+                break
+    
+    # Build parameter string if parameters differ from defaults
+    # The backtesting library formats parameters as: ClassName(param1=value1,param2=value2)
+    param_parts = []
+    
+    # Check for common strategy parameters
+    if hasattr(strategy_class, 'n1') and hasattr(strategy_class, 'n2'):
+        # SMA strategy
+        n1 = getattr(strategy_class, 'n1', None)
+        n2 = getattr(strategy_class, 'n2', None)
+        if n1 is not None and n2 is not None:
+            param_parts.append(f"n1={n1},n2={n2}")
+    elif hasattr(strategy_class, 'rsi_period'):
+        # RSI strategy - could add params if needed
+        pass
+    elif hasattr(strategy_class, 'trend_level'):
+        # Trend following strategy
+        trend_level = getattr(strategy_class, 'trend_level', None)
+        entry_level = getattr(strategy_class, 'entry_level', None)
+        atr_lookback = getattr(strategy_class, 'atr_lookback', None)
+        if trend_level is not None or entry_level is not None or atr_lookback is not None:
+            params = []
+            if trend_level is not None:
+                params.append(f"trend_level={trend_level}")
+            if entry_level is not None:
+                params.append(f"entry_level={entry_level}")
+            if atr_lookback is not None:
+                params.append(f"atr_lookback={atr_lookback}")
+            if params:
+                param_parts.append(",".join(params))
+    
+    # Format filename: ClassName or ClassName(param1=val1,param2=val2)
+    if param_parts:
+        filename = f"{class_name}({','.join(param_parts)})"
+    else:
+        filename = class_name
+    
+    return filename
+
+def results_to_json(stats, bt=None, args=None):
+    """Convert backtest results to JSON format."""
+    results_dict = {}
+    
+    # Convert pandas Series to dict, handling NaN and special types
+    for key, value in stats.items():
+        # Skip internal attributes that start with underscore
+        if key.startswith('_'):
+            continue
+            
+        # Handle NaN values
+        if pd.isna(value):
+            results_dict[key] = None
+        # Handle numpy types
+        elif isinstance(value, (np.integer, np.floating)):
+            results_dict[key] = float(value) if isinstance(value, np.floating) else int(value)
+        # Handle pandas Timestamp
+        elif isinstance(value, pd.Timestamp):
+            results_dict[key] = value.isoformat()
+        # Handle timedelta
+        elif isinstance(value, pd.Timedelta):
+            results_dict[key] = str(value)
+        # Handle other types
+        else:
+            try:
+                # Try to convert to native Python type
+                results_dict[key] = float(value) if isinstance(value, (int, float)) else str(value)
+            except (ValueError, TypeError):
+                results_dict[key] = str(value)
+    
+    # Add trades data if available
+    if bt is not None and hasattr(bt, '_results') and hasattr(bt._results, '_trades'):
+        trades = bt._results._trades
+        if trades is not None and len(trades) > 0:
+            # Convert trades DataFrame to list of dicts
+            trades_list = []
+            for idx, trade in trades.iterrows():
+                trade_dict = {}
+                for col in trades.columns:
+                    val = trade[col]
+                    if pd.isna(val):
+                        trade_dict[col] = None
+                    elif isinstance(val, (np.integer, np.floating)):
+                        trade_dict[col] = float(val) if isinstance(val, np.floating) else int(val)
+                    elif isinstance(val, pd.Timestamp):
+                        trade_dict[col] = val.isoformat()
+                    elif isinstance(val, pd.Timedelta):
+                        trade_dict[col] = str(val)
+                    else:
+                        trade_dict[col] = str(val)
+                trades_list.append(trade_dict)
+            results_dict['trades'] = trades_list
+            results_dict['num_trades'] = len(trades_list)
+        else:
+            results_dict['trades'] = []
+            results_dict['num_trades'] = 0
+    
+    # Add metadata
+    if args is not None:
+        results_dict['metadata'] = {
+            'symbol': args.symbol,
+            'strategy': args.strategy,
+            'cash': args.cash,
+            'commission': args.commission,
+        }
+        if args.start and args.end:
+            results_dict['metadata']['start_date'] = args.start
+            results_dict['metadata']['end_date'] = args.end
+        elif args.period:
+            results_dict['metadata']['period'] = args.period
+        if args.interval:
+            results_dict['metadata']['interval'] = args.interval
+    
+    return results_dict
+
 def run_backtest(data, strategy_class, args):
     """Run the backtest with specified parameters."""
     print(f"\nRunning backtest with {strategy_class.__name__}...")
+    
+    # Set up run directory if run_id is provided or json is requested
+    run_path = None
+    run_id = None
+    if args.run_id or args.json:
+        run_id = args.run_id or generate_run_id(args.strategy, args)
+        run_path = setup_run_directory(run_id, args.output_dir)
+        print(f"Run ID: {run_id}")
+        print(f"Output directory: {run_path}")
+        
+        # Save data file
+        if data is not None and len(data) > 0:
+            data_file = os.path.join(run_path, f"{args.symbol}_data.csv")
+            data.to_csv(data_file)
+            print(f"Data saved to: {data_file}")
+        
+        # Save run metadata
+        save_run_metadata(run_path, args, strategy_class, data, run_id)
     
     bt = Backtest(
         data,
@@ -329,6 +588,18 @@ def run_backtest(data, strategy_class, args):
             print("BACKTEST RESULTS:")
             print("="*50)
             print(output)
+            
+            # Save JSON if requested
+            if args.json:
+                json_output = results_to_json(output, bt, args)
+                filename = get_strategy_filename(strategy_class) + ".json"
+                if run_path:
+                    filepath = os.path.join(run_path, filename)
+                else:
+                    filepath = os.path.join(os.getcwd(), filename)
+                with open(filepath, 'w') as f:
+                    json.dump(json_output, f, indent=2, default=str)
+                print(f"\nJSON results saved to: {filepath}")
         else:
             print("Running optimization...")
             
@@ -353,6 +624,18 @@ def run_backtest(data, strategy_class, args):
             print("OPTIMIZATION RESULTS:")
             print("="*50)
             print(stats)
+            
+            # Save JSON if requested
+            if args.json:
+                json_output = results_to_json(stats, bt, args)
+                filename = get_strategy_filename(strategy_class) + ".json"
+                if run_path:
+                    filepath = os.path.join(run_path, filename)
+                else:
+                    filepath = os.path.join(os.getcwd(), filename)
+                with open(filepath, 'w') as f:
+                    json.dump(json_output, f, indent=2, default=str)
+                print(f"\nJSON results saved to: {filepath}")
     else:
         # Regular backtest run
         output = bt.run()
@@ -360,14 +643,34 @@ def run_backtest(data, strategy_class, args):
         print("BACKTEST RESULTS:")
         print("="*50)
         print(output)
+        
+        # Save JSON if requested
+        if args.json:
+            json_output = results_to_json(output, bt, args)
+            filename = get_strategy_filename(strategy_class) + ".json"
+            if run_path:
+                filepath = os.path.join(run_path, filename)
+            else:
+                filepath = os.path.join(os.getcwd(), filename)
+            with open(filepath, 'w') as f:
+                json.dump(json_output, f, indent=2, default=str)
+            print(f"\nJSON results saved to: {filepath}")
     
     # Show plot if requested
     show_plot = args.plot and not args.no_plot
     if show_plot:
         print(f"\nGenerating plot for {args.symbol}...")
-        bt.plot(plot_volume=args.plot_volume)
+        html_filename = get_strategy_filename(strategy_class) + ".html"
+        
+        # If we have a run_path, save HTML directly to the run directory
+        if run_path:
+            html_path = os.path.join(run_path, html_filename)
+            bt.plot(plot_volume=args.plot_volume, filename=html_path)
+            print(f"HTML plot saved to: {html_path}")
+        else:
+            bt.plot(plot_volume=args.plot_volume)
     
-    return bt
+    return bt, run_path, run_id
 
 def main():
     """Main function."""
@@ -394,9 +697,13 @@ def main():
         strategy_class = create_strategy_instance(args)
         
         # Run backtest
-        bt = run_backtest(data, strategy_class, args)
+        bt, run_path, run_id = run_backtest(data, strategy_class, args)
         
-        print(f"\nBacktest completed successfully for {args.symbol} using {args.strategy} strategy!")
+        if run_path:
+            print(f"\nBacktest completed successfully for {args.symbol} using {args.strategy} strategy!")
+            print(f"All outputs saved to: {run_path}")
+        else:
+            print(f"\nBacktest completed successfully for {args.symbol} using {args.strategy} strategy!")
         
     except ValueError as e:
         print(f"Error: {e}")

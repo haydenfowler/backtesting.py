@@ -23,7 +23,6 @@ STRATEGIES = {
     'smamacd': SmaMacdStrategy,
     'sma_macd': SmaMacdStrategy,  # Alias for smamacd
     'trendfollowing': TrendFollowingStrategy,
-    'trend_following': TrendFollowingStrategy,
     'tf': TrendFollowingStrategy,
 }
 

@@ -1,0 +1,17 @@
+# Ralph Progress Log
+Started: Sat 31 Jan 2026 13:54:55 AEDT
+
+## Codebase Patterns
+- Market structure module is at `strategies.market_structure` (standard Python imports)
+- Strategy classes extend `backtesting.Strategy` with class-level parameters
+- Use `get_optimization_params()` classmethod for optimization config (see sma_cross.py)
+- No explicit type checker (pyright/mypy) configured; verify syntax with py_compile
+---
+
+## 2026-01-31 - US-001
+- What was implemented: Created TrendFollowingStrategy class with basic structure
+- Files changed: src/strategies/trend_following_strategy.py (new file)
+- **Learnings for future iterations:**
+  - Use `from strategies.market_structure.hierarchical_extremes import HierarchicalExtremes` for standard import
+  - Strategy parameters defined as class-level attributes (trend_level=2, entry_level=1, atr_lookback=14, levels=4)
+---

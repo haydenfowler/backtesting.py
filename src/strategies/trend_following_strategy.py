@@ -1,19 +1,10 @@
 """Trend following strategy using hierarchical market structure."""
 
-import importlib.util
 import math
-from pathlib import Path
 
 from backtesting import Strategy
 
-# Load HierarchicalExtremes from market-structure directory (hyphenated name)
-_spec = importlib.util.spec_from_file_location(
-    "hierarchical_extremes",
-    Path(__file__).parent / "market-structure" / "hierarchical_extremes.py"
-)
-_module = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_module)
-HierarchicalExtremes = _module.HierarchicalExtremes
+from strategies.market_structure.hierarchical_extremes import HierarchicalExtremes
 
 
 class TrendFollowingStrategy(Strategy):
