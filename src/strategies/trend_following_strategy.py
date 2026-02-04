@@ -1,10 +1,12 @@
 """Trend following strategy using hierarchical market structure."""
+from __future__ import annotations
 
 import math
 
+import pandas as pd
 from backtesting import Strategy
 
-from .market_structure.hierarchical_extremes import HierarchicalExtremes
+from market_structure.hierarchical_extremes import HierarchicalExtremes
 
 
 class TrendFollowingStrategy(Strategy):
@@ -23,6 +25,8 @@ class TrendFollowingStrategy(Strategy):
     risk_per_trade = 0.02  # Risk per trade as fraction of equity (2% default)
     max_entries_per_trend = 1  # Maximum entries allowed per trend direction
     reentry_cooldown_bars = 5  # Minimum bars to wait after exit before re-entry
+    use_ma_filter = False  # Use moving average filter for trend confirmation
+    ma_period = 50  # Period for the moving average filter
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -39,10 +43,32 @@ class TrendFollowingStrategy(Strategy):
         # Re-entry tracking
         self._entries_this_trend = 0  # Number of entries in the current trend direction
         self._last_exit_bar = -999  # Bar when last exit occurred (initialized to allow first entry)
+        # Moving average filter
+        self._ma = self.I(lambda x, n: pd.Series(x).rolling(n).mean(), self.data.Close, self.ma_period)
 
     def _get_current_atr(self) -> float:
         """Get the current ATR value from the base directional change detector."""
         return self._he._base_dc._curr_atr
+
+    def _ma_filter_allows_entry(self, direction: int) -> bool:
+        """Check if MA filter allows entry in the given direction.
+
+        Args:
+            direction: 1 for long, -1 for short
+
+        Returns:
+            True if MA filter is disabled or conditions are met
+        """
+        if not self.use_ma_filter:
+            return True
+        ma_value = self._ma[-1]
+        if math.isnan(ma_value):
+            return False  # Don't enter if MA not yet calculated
+        close = self.data.Close[-1]
+        if direction == 1:  # Long
+            return close > ma_value
+        else:  # Short
+            return close < ma_value
 
     def _calculate_stop(self, direction: int, entry_price: float, swing_stop: float) -> float:
         """Calculate stop price based on stop_mode.
@@ -156,7 +182,7 @@ class TrendFollowingStrategy(Strategy):
             if self.entry_mode == 'bounce':
                 # Bounce confirmation: close must be on the right side of swing level
                 if pending['direction'] == 1:  # Long
-                    if self.data.Close[-1] > pending['swing_level']:
+                    if self.data.Close[-1] > pending['swing_level'] and self._ma_filter_allows_entry(1):
                         entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
                         self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
@@ -171,7 +197,7 @@ class TrendFollowingStrategy(Strategy):
                         # Confirmation failed, clear pending
                         self._pending_entry = None
                 else:  # Short
-                    if self.data.Close[-1] < pending['swing_level']:
+                    if self.data.Close[-1] < pending['swing_level'] and self._ma_filter_allows_entry(-1):
                         entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
                         self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
@@ -188,7 +214,7 @@ class TrendFollowingStrategy(Strategy):
             elif self.entry_mode == 'breakout':
                 # Breakout confirmation: price must break prior bar high (long) or low (short)
                 if pending['direction'] == 1:  # Long
-                    if self.data.High[-1] > pending['prior_bar_high']:
+                    if self.data.High[-1] > pending['prior_bar_high'] and self._ma_filter_allows_entry(1):
                         entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
                         self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
@@ -201,7 +227,7 @@ class TrendFollowingStrategy(Strategy):
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
                 else:  # Short
-                    if self.data.Low[-1] < pending['prior_bar_low']:
+                    if self.data.Low[-1] < pending['prior_bar_low'] and self._ma_filter_allows_entry(-1):
                         entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
                         self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
@@ -222,7 +248,7 @@ class TrendFollowingStrategy(Strategy):
         if (self._trend == 1 and not self.position and trend_mature and reentry_allowed and
                 self._pending_entry is None and
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
-            if self.entry_mode == 'touch':
+            if self.entry_mode == 'touch' and self._ma_filter_allows_entry(1):
                 entry_price = float(self.data.Close[-1])
                 swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
                 self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
@@ -245,7 +271,7 @@ class TrendFollowingStrategy(Strategy):
         if (self._trend == -1 and not self.position and trend_mature and reentry_allowed and
                 self._pending_entry is None and
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
-            if self.entry_mode == 'touch':
+            if self.entry_mode == 'touch' and self._ma_filter_allows_entry(-1):
                 entry_price = float(self.data.Close[-1])
                 swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
                 self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
@@ -312,6 +338,7 @@ class TrendFollowingStrategy(Strategy):
             'entry_level': range(0, 3),
             'atr_lookback': range(10, 51, 10),
             'min_trend_bars': range(0, 11, 2),
+            'ma_period': [20, 50, 100, 200],
             'maximize': 'Return [%]',
             'constraint': lambda param: param.entry_level < param.trend_level
         }
