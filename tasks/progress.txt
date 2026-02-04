@@ -11,6 +11,81 @@
 - When tracking bar-based state (like _trend_start_bar), remember that _bar_index is incremented at the start of next()
 - Pending entry state pattern: Use `_pending_entry` dict with direction, swing_level, and prior bar data for delayed entry confirmation
 - Access current ATR via `self._he._base_dc._curr_atr` (stored on ATRDirectionalChange after update)
+- Use `from __future__ import annotations` at top of file for Python 3.9 compatibility with type hints like `float | None`
+- Use self.I() indicator wrapper for indicator calculations: `self.I(func, *args)` where func returns a pandas Series
+
+---
+
+## 2026-02-04 - US-011
+- What was implemented: Created scripts/run_sweep.py for systematically testing parameter combinations
+- Files changed: scripts/run_sweep.py (created)
+- **Learnings for future iterations:**
+  - Script accepts all TrendFollowingStrategy parameters via command line (--entry-mode, --stop-mode, --atr-stop-mult, etc.)
+  - Experiment ID is auto-generated from parameter values (e.g., 'bounce-atr1.5-trend3') or can be overridden with --experiment-id
+  - Results saved to runs/{experiment-id}/ with config.json, per-ticker JSON files, and summary.md
+  - Creates a ConfiguredStrategy subclass dynamically to apply parameters without modifying original class
+  - Aggregates metrics across all 7 tickers and outputs markdown table with averages
+  - Uses same TICKERS, dates, and result format as run_baseline.py for consistency with compare_experiments.py
+
+---
+
+## 2026-02-04 - US-010
+- What was implemented: Created scripts/compare_experiments.py for comparing experiment results
+- Files changed: scripts/compare_experiments.py (created)
+- **Learnings for future iterations:**
+  - Script reads all JSON files from runs/ subdirectories, handles two formats: run_baseline.py format (nested "metrics") and main.py format (flat with "Return [%]" keys)
+  - Composite score formula: (avg_return + avg_sharpe - avg_max_dd) / 3 (max_dd is typically negative so subtraction adds to score)
+  - Uses dataclass for ExperimentResult to keep metrics organized
+  - Outputs both markdown table and summary to stdout
+  - Skips run_metadata.json files and handles parsing errors gracefully
+  - Required `from __future__ import annotations` for Python 3.9 type hint compatibility
+
+---
+
+## 2026-02-04 - US-009
+- What was implemented: Added moving average trend filter with use_ma_filter and ma_period parameters
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added use_ma_filter (default False) and ma_period (default 50) class parameters
+  - Calculated SMA using backtesting.py's self.I() indicator wrapper with a lambda: `self.I(lambda x, n: pd.Series(x).rolling(n).mean(), self.data.Close, self.ma_period)`
+  - Created _ma_filter_allows_entry(direction) helper that returns True if filter disabled or conditions met
+  - MA filter checks: long requires close > MA, short requires close < MA
+  - Added MA filter check to all 6 entry execution points (touch/bounce/breakout for long/short)
+  - Returns False if MA value is NaN (not yet calculated during warmup period)
+  - Added ma_period to get_optimization_params() with values [20, 50, 100, 200]
+  - Had to add `from __future__ import annotations` to fix Python 3.9 compatibility for `float | None` type hints
+  - Fixed import from `.market_structure` to `market_structure` for script compatibility
+
+---
+
+## 2026-02-04 - US-008
+- What was implemented: Added re-entry after stop-out capability with max_entries_per_trend and reentry_cooldown_bars parameters
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added max_entries_per_trend (default 1) and reentry_cooldown_bars (default 5) class parameters
+  - Added _entries_this_trend counter to track entries in current trend direction
+  - Added _last_exit_bar to track when last exit occurred (initialized to -999 to allow first entry)
+  - Reset _entries_this_trend to 0 when trend changes (same location as _trend_start_bar reset)
+  - reentry_allowed check combines both conditions: entries < max AND bars_since_exit >= cooldown
+  - Increment _entries_this_trend after every successful entry (6 places: bounce/breakout/touch for long/short)
+  - Update _last_exit_bar at every exit point (4 places: trend-break long/short, trailing stop long/short)
+  - The reentry_allowed check is added to all entry conditions including pending entry confirmation
+
+---
+
+## 2026-02-04 - US-007
+- What was implemented: Added risk-based position sizing with use_risk_sizing and risk_per_trade parameters
+- Files changed: src/strategies/trend_following_strategy.py
+- **Learnings for future iterations:**
+  - Added use_risk_sizing (default False) and risk_per_trade (default 0.02) class parameters
+  - Created _calculate_position_size(entry_price, stop_price) helper that returns shares or None if disabled
+  - Position size formula: (equity * risk_per_trade) / stop_distance where stop_distance = abs(entry_price - stop_price)
+  - Clamp position size to max affordable shares: min(shares, equity / entry_price)
+  - Minimum 1 share enforced via max(1, int(shares))
+  - Access equity via self.equity property from Strategy base class
+  - Calculate stop BEFORE buy()/sell() to know stop distance for sizing
+  - When use_risk_sizing=False, size parameter is not passed (uses default full equity)
+  - Backtesting.py size parameter: fraction (0 < size < 1) for equity fraction, or whole number for shares
 
 ---
 
