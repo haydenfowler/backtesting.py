@@ -6,7 +6,7 @@ import math
 import pandas as pd
 from backtesting import Strategy
 
-from market_structure.hierarchical_extremes import HierarchicalExtremes
+from .market_structure.hierarchical_extremes import HierarchicalExtremes
 
 
 class TrendFollowingStrategy(Strategy):
