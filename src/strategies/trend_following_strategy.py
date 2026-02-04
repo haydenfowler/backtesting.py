@@ -21,6 +21,8 @@ class TrendFollowingStrategy(Strategy):
     exit_on_trend_break = False  # Exit position when trend structure breaks
     use_risk_sizing = False  # Use risk-based position sizing
     risk_per_trade = 0.02  # Risk per trade as fraction of equity (2% default)
+    max_entries_per_trend = 1  # Maximum entries allowed per trend direction
+    reentry_cooldown_bars = 5  # Minimum bars to wait after exit before re-entry
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -34,6 +36,9 @@ class TrendFollowingStrategy(Strategy):
         self._entry_atr = None  # ATR value at entry for consistent stop calculation
         # Pending entry state for bounce/breakout modes
         self._pending_entry = None  # {'direction': 1/-1, 'swing_level': price, 'prior_bar_high': price, 'prior_bar_low': price}
+        # Re-entry tracking
+        self._entries_this_trend = 0  # Number of entries in the current trend direction
+        self._last_exit_bar = -999  # Bar when last exit occurred (initialized to allow first entry)
 
     def _get_current_atr(self) -> float:
         """Get the current ATR value from the base directional change detector."""
@@ -129,18 +134,24 @@ class TrendFollowingStrategy(Strategy):
         # Track when trend changes from neutral or opposite direction
         if new_trend != 0 and (prev_trend == 0 or prev_trend != new_trend):
             self._trend_start_bar = self._bar_index
+            self._entries_this_trend = 0  # Reset entry counter when trend changes
         self._trend = new_trend
 
         # Check if trend has been established long enough for entry
         bars_since_trend_start = self._bar_index - self._trend_start_bar
         trend_mature = bars_since_trend_start >= self.min_trend_bars
 
+        # Check if re-entry is allowed (under max entries and cooldown period elapsed)
+        bars_since_last_exit = self._bar_index - self._last_exit_bar
+        reentry_allowed = (self._entries_this_trend < self.max_entries_per_trend and
+                          bars_since_last_exit >= self.reentry_cooldown_bars)
+
         # Clear pending entry if trend changes
         if self._pending_entry is not None and self._trend != self._pending_entry['direction']:
             self._pending_entry = None
 
         # Check for pending entry confirmation (bounce/breakout modes)
-        if self._pending_entry is not None and not self.position:
+        if self._pending_entry is not None and not self.position and reentry_allowed:
             pending = self._pending_entry
             if self.entry_mode == 'bounce':
                 # Bounce confirmation: close must be on the right side of swing level
@@ -154,6 +165,7 @@ class TrendFollowingStrategy(Strategy):
                             self.buy(size=size)
                         else:
                             self.buy()
+                        self._entries_this_trend += 1
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
@@ -168,6 +180,7 @@ class TrendFollowingStrategy(Strategy):
                             self.sell(size=size)
                         else:
                             self.sell()
+                        self._entries_this_trend += 1
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
@@ -184,6 +197,7 @@ class TrendFollowingStrategy(Strategy):
                             self.buy(size=size)
                         else:
                             self.buy()
+                        self._entries_this_trend += 1
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
                 else:  # Short
@@ -196,6 +210,7 @@ class TrendFollowingStrategy(Strategy):
                             self.sell(size=size)
                         else:
                             self.sell()
+                        self._entries_this_trend += 1
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
 
@@ -204,7 +219,7 @@ class TrendFollowingStrategy(Strategy):
         entry_high = self._he.get_level_high_price(self.entry_level)
 
         # Long entry logic: price pulls back to swing low during uptrend
-        if (self._trend == 1 and not self.position and trend_mature and
+        if (self._trend == 1 and not self.position and trend_mature and reentry_allowed and
                 self._pending_entry is None and
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
             if self.entry_mode == 'touch':
@@ -216,6 +231,7 @@ class TrendFollowingStrategy(Strategy):
                     self.buy(size=size)
                 else:
                     self.buy()
+                self._entries_this_trend += 1
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
@@ -226,7 +242,7 @@ class TrendFollowingStrategy(Strategy):
                 }
 
         # Short entry logic: price pulls back to swing high during downtrend
-        if (self._trend == -1 and not self.position and trend_mature and
+        if (self._trend == -1 and not self.position and trend_mature and reentry_allowed and
                 self._pending_entry is None and
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
             if self.entry_mode == 'touch':
@@ -238,6 +254,7 @@ class TrendFollowingStrategy(Strategy):
                     self.sell(size=size)
                 else:
                     self.sell()
+                self._entries_this_trend += 1
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
@@ -254,11 +271,13 @@ class TrendFollowingStrategy(Strategy):
                 self.position.close()
                 self._stop_price = None
                 self._entry_atr = None
+                self._last_exit_bar = self._bar_index
             elif self.position.is_short and new_trend != -1 and prev_trend == -1:
                 # Exit short when downtrend breaks (trend changes to neutral or uptrend)
                 self.position.close()
                 self._stop_price = None
                 self._entry_atr = None
+                self._last_exit_bar = self._bar_index
 
         # Trailing stop logic for position management
         if self.position and self._stop_price is not None:
@@ -272,6 +291,7 @@ class TrendFollowingStrategy(Strategy):
                     self.position.close()
                     self._stop_price = None
                     self._entry_atr = None
+                    self._last_exit_bar = self._bar_index
             else:
                 # Short position: update trailing stop to min of current stop and new swing high
                 new_stop = self._he.get_level_high_price(self.entry_level, lag=1)
@@ -282,6 +302,7 @@ class TrendFollowingStrategy(Strategy):
                     self.position.close()
                     self._stop_price = None
                     self._entry_atr = None
+                    self._last_exit_bar = self._bar_index
 
     @classmethod
     def get_optimization_params(cls):
