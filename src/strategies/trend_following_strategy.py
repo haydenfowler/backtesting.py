@@ -19,6 +19,8 @@ class TrendFollowingStrategy(Strategy):
     stop_mode = 'swing'  # Stop mode: 'swing', 'atr', 'swing_atr'
     atr_stop_mult = 1.0  # ATR multiplier for stop calculation
     exit_on_trend_break = False  # Exit position when trend structure breaks
+    use_risk_sizing = False  # Use risk-based position sizing
+    risk_per_trade = 0.02  # Risk per trade as fraction of equity (2% default)
 
     def init(self):
         self._he = HierarchicalExtremes(levels=self.levels, atr_lookback=self.atr_lookback)
@@ -69,6 +71,37 @@ class TrendFollowingStrategy(Strategy):
             # Default to swing mode
             return swing_stop
 
+    def _calculate_position_size(self, entry_price: float, stop_price: float) -> float | None:
+        """Calculate position size based on risk per trade.
+
+        Args:
+            entry_price: The expected entry price
+            stop_price: The stop loss price
+
+        Returns:
+            Position size as number of shares, or None if risk sizing is disabled.
+            Returns None if stop distance is zero or negative to avoid division by zero.
+        """
+        if not self.use_risk_sizing:
+            return None
+
+        stop_distance = abs(entry_price - stop_price)
+        if stop_distance <= 0:
+            return None
+
+        # Calculate risk amount in dollars
+        risk_amount = self.equity * self.risk_per_trade
+
+        # Calculate position size in shares
+        shares = risk_amount / stop_distance
+
+        # Clamp to available equity (calculate max affordable shares)
+        max_shares = self.equity / entry_price
+        shares = min(shares, max_shares)
+
+        # Must be at least 1 share
+        return max(1, int(shares))
+
     def next(self):
         self._he.update(self._bar_index, self.data.index, self._high, self._low, self._close)
         self._bar_index += 1
@@ -113,18 +146,28 @@ class TrendFollowingStrategy(Strategy):
                 # Bounce confirmation: close must be on the right side of swing level
                 if pending['direction'] == 1:  # Long
                     if self.data.Close[-1] > pending['swing_level']:
-                        self.buy()
+                        entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
-                        self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
+                        self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
+                        size = self._calculate_position_size(entry_price, self._stop_price)
+                        if size is not None:
+                            self.buy(size=size)
+                        else:
+                            self.buy()
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
                         self._pending_entry = None
                 else:  # Short
                     if self.data.Close[-1] < pending['swing_level']:
-                        self.sell()
+                        entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
-                        self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
+                        self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
+                        size = self._calculate_position_size(entry_price, self._stop_price)
+                        if size is not None:
+                            self.sell(size=size)
+                        else:
+                            self.sell()
                         self._pending_entry = None
                     else:
                         # Confirmation failed, clear pending
@@ -133,16 +176,26 @@ class TrendFollowingStrategy(Strategy):
                 # Breakout confirmation: price must break prior bar high (long) or low (short)
                 if pending['direction'] == 1:  # Long
                     if self.data.High[-1] > pending['prior_bar_high']:
-                        self.buy()
+                        entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
-                        self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
+                        self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
+                        size = self._calculate_position_size(entry_price, self._stop_price)
+                        if size is not None:
+                            self.buy(size=size)
+                        else:
+                            self.buy()
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
                 else:  # Short
                     if self.data.Low[-1] < pending['prior_bar_low']:
-                        self.sell()
+                        entry_price = float(self.data.Close[-1])
                         swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
-                        self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
+                        self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
+                        size = self._calculate_position_size(entry_price, self._stop_price)
+                        if size is not None:
+                            self.sell(size=size)
+                        else:
+                            self.sell()
                         self._pending_entry = None
                     # Don't clear pending on failure - allow breakout to happen on later bars
 
@@ -155,9 +208,14 @@ class TrendFollowingStrategy(Strategy):
                 self._pending_entry is None and
                 not math.isnan(entry_low) and self.data.Low[-1] <= entry_low):
             if self.entry_mode == 'touch':
-                self.buy()
+                entry_price = float(self.data.Close[-1])
                 swing_stop = self._he.get_level_low_price(self.entry_level, lag=1)
-                self._stop_price = self._calculate_stop(1, float(self.data.Close[-1]), swing_stop)
+                self._stop_price = self._calculate_stop(1, entry_price, swing_stop)
+                size = self._calculate_position_size(entry_price, self._stop_price)
+                if size is not None:
+                    self.buy(size=size)
+                else:
+                    self.buy()
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
@@ -172,9 +230,14 @@ class TrendFollowingStrategy(Strategy):
                 self._pending_entry is None and
                 not math.isnan(entry_high) and self.data.High[-1] >= entry_high):
             if self.entry_mode == 'touch':
-                self.sell()
+                entry_price = float(self.data.Close[-1])
                 swing_stop = self._he.get_level_high_price(self.entry_level, lag=1)
-                self._stop_price = self._calculate_stop(-1, float(self.data.Close[-1]), swing_stop)
+                self._stop_price = self._calculate_stop(-1, entry_price, swing_stop)
+                size = self._calculate_position_size(entry_price, self._stop_price)
+                if size is not None:
+                    self.sell(size=size)
+                else:
+                    self.sell()
             elif self.entry_mode in ('bounce', 'breakout'):
                 # Set pending entry, confirmation on next bar
                 self._pending_entry = {
